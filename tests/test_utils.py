@@ -6,6 +6,7 @@ from typing import Any, NoReturn
 import pytest
 from authentikate.base_models import StaticToken
 from authentikate.models import Organization, User
+from authentikate.provenance.models import ProvenanceToken
 from authentikate.vars import organization_var, token_var, user_var
 from pytest_django import DjangoAssertNumQueries
 
@@ -13,6 +14,13 @@ from koherent.models import Task
 from koherent.utils import get_or_create_task
 from koherent.vars import current_provenance, current_task
 from tests.conftest import provenance_obj
+
+#: Whether the installed authentikate reads the action claims (7.1 and later).
+reads_action_claims = "ach" in ProvenanceToken.model_fields
+needs_action_claims = pytest.mark.skipif(
+    not reads_action_claims,
+    reason="authentikate before 7.1 does not read the action claims",
+)
 
 
 @pytest.fixture
@@ -94,11 +102,18 @@ def test_token_fields_are_persisted(auth_context: tuple[User, Organization]) -> 
         agent_sub="agent-7",
         agent_cid="agent-client",
         args_hash="abc123",
+        action=("12", "sha-seg", "segment"),
     )
     reset = current_provenance.set(provenance)
     try:
         task = get_or_create_task()
         assert task is not None
+        if reads_action_claims:
+            assert (task.action_id, task.action_hash, task.action_name) == (
+                "12",
+                "sha-seg",
+                "segment",
+            )
         assert task.parent_task_id == "parent-1"
         assert task.root_task_id == "root-1"
         assert task.caller_sub == "1"
@@ -106,6 +121,35 @@ def test_token_fields_are_persisted(auth_context: tuple[User, Organization]) -> 
         assert task.agent_client_id == "agent-client"
         assert task.issuer == "rekuest"
         assert task.args_hash == "abc123"
+    finally:
+        current_provenance.reset(reset)
+
+
+@needs_action_claims
+def test_an_older_row_learns_its_action_from_a_newer_token(
+    auth_context: tuple[User, Organization],
+) -> None:
+    """A row made before the issuer named actions is filled in once a token does."""
+    reset = current_provenance.set(provenance_obj(tsk="task-old"))
+    try:
+        task = get_or_create_task()
+        assert task is not None and task.action_hash is None
+    finally:
+        current_provenance.reset(reset)
+    current_task.set(None)
+
+    reset = current_provenance.set(
+        provenance_obj(tsk="task-old", action=("3", "sha-x", "track"))
+    )
+    try:
+        task = get_or_create_task()
+        assert task is not None
+        task.refresh_from_db()
+        assert (task.action_id, task.action_hash, task.action_name) == (
+            "3",
+            "sha-x",
+            "track",
+        )
     finally:
         current_provenance.reset(reset)
 

@@ -79,6 +79,10 @@ def get_or_create_task() -> "Task | None":
                 token_id=provenance.jti,
                 args_hash=provenance.ahs,
                 args_hash_algorithm=provenance.aha,
+                # authentikate>=7.1 reads these claims; an older one has no such fields.
+                action_id=getattr(provenance, "aid", None),
+                action_hash=getattr(provenance, "ach", None),
+                action_name=getattr(provenance, "anm", None),
                 organization=organization,
             )
         except IntegrityError:
@@ -94,6 +98,15 @@ def get_or_create_task() -> "Task | None":
             organization.pk,
         )
         return None
+
+    # A row made from a token of an older issuer learns the action from the first token
+    # that names it: one update, then never again.
+    action_hash = getattr(provenance, "ach", None)
+    if task.action_hash is None and action_hash is not None:
+        task.action_id = getattr(provenance, "aid", None)
+        task.action_hash = action_hash
+        task.action_name = getattr(provenance, "anm", None)
+        task.save(update_fields=["action_id", "action_hash", "action_name"])
 
     current_task.set(task)
     return task

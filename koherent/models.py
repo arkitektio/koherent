@@ -62,6 +62,25 @@ class Task(models.Model):
         max_length=200,
         help_text="The args canonicalization algorithm/version (aha claim).",
     )
+    action_id = models.CharField(
+        max_length=1000,
+        null=True,
+        blank=True,
+        help_text="The id of the action that ran, on the issuing rekuest (aid claim). Null for tokens from an older issuer.",
+    )
+    action_hash = models.CharField(
+        max_length=1000,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="The action's hash: the same function on any rekuest instance (ach claim). Null for tokens from an older issuer.",
+    )
+    action_name = models.CharField(
+        max_length=1000,
+        null=True,
+        blank=True,
+        help_text="The action's name when the task was assigned (anm claim). Null for tokens from an older issuer.",
+    )
     organization = models.ForeignKey(
         "authentikate.Organization",
         on_delete=models.CASCADE,

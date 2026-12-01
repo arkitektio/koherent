@@ -68,6 +68,7 @@ def provenance_obj(
     agent_sub: str = "1",
     agent_cid: str = "static",
     args_hash: str = "deadbeef",
+    action: tuple[str, str, str] | None = None,
 ) -> ProvenanceToken:
     """Build a decoded ProvenanceToken for unit tests that set the context var."""
     now = int(datetime.datetime.now(datetime.UTC).timestamp())
@@ -86,6 +87,8 @@ def provenance_obj(
         ahs=args_hash,
         aha=CANONICALIZATION_VERSION,
         raw="",
+        # Claims an authentikate before 7.1 does not read (it ignores extras).
+        **({"aid": action[0], "ach": action[1], "anm": action[2]} if action else {}),
     )
 
 
