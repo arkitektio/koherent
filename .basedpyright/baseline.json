@@ -524,6 +524,24 @@
                 }
             }
         ],
+        "./tests/test_trash.py": [
+            {
+                "code": "reportAttributeAccessIssue",
+                "range": {
+                    "startColumn": 20,
+                    "endColumn": 27,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportAttributeAccessIssue",
+                "range": {
+                    "startColumn": 23,
+                    "endColumn": 30,
+                    "lineCount": 1
+                }
+            }
+        ],
         "./tests/test_utils.py": [
             {
                 "code": "reportAttributeAccessIssue",

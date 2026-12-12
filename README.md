@@ -262,6 +262,7 @@ A model whose rows should be restorable inherits `Trashable` (and keeps its `Pro
 ```python
 from koherent.trash import Trashable, UniqueLive
 
+
 class Dataset(Trashable):
     name = models.CharField(max_length=100)
     provenance = ProvenanceField()
