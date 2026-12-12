@@ -294,6 +294,33 @@ class Dataset(Trashable):
 In the schema, `koherent.strawberry.Trash` is the type, and `make_restore(rule)` /
 `make_purge(rule)` build resolvers that call `rule(info, trash)` (raise to refuse) first.
 
+## Archive: kept, read-only, out of the way
+
+`Archivable` adds an `archive` FK. `archive(root, rows, reason=...)` marks `root` and the rows the
+service chose (koherent does not guess what "everything of a project" is) with one `Archive`;
+`unarchive(archive)` clears them and stamps the archive with who did it, and when.
+
+```python
+from koherent.archive import Archivable, archive, unarchive
+
+
+class Project(Archivable, models.Model):
+    provenance = ProvenanceField()
+
+
+made = archive(project, rows=project.datasets.all(), reason="project ended")
+unarchive(made)
+```
+
+- Archived rows stay visible to the managers and relations; lists leave them out with
+  `archive__isnull=True`.
+- `save()`, `delete()` and `trash()` refuse an archived row (`ArchivedError`). A queryset
+  `update()` does not see the guard.
+- Both marks are history rows of kind `ARCHIVE` / `UNARCHIVE`; `post_archive` and
+  `post_unarchive` fire per model, e.g. to move a dataset's bytes to a colder tier.
+- `koherent.strawberry` has the `Archive` type and `make_unarchive(may)`; archiving is the
+  service's own mutation.
+
 ## Interaction with `authentikate`
 
 [`authentikate`](https://github.com/jhnnsrs/authentikate) owns identity; Koherent consumes it.

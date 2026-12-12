@@ -26,16 +26,29 @@ class HistoryKind(str, Enum):
     DELETE = "-"
     TRASH = "trash"
     RESTORE = "restore"
+    ARCHIVE = "archive"
+    UNARCHIVE = "unarchive"
+
+
+def marked_kinds() -> dict[str, HistoryKind]:
+    """The kinds koherent writes as an update with a reason of its own, by that reason."""
+    from koherent.archive import ARCHIVE_REASON, UNARCHIVE_REASON
+    from koherent.trash import RESTORE_REASON, TRASH_REASON
+
+    return {
+        TRASH_REASON: HistoryKind.TRASH,
+        RESTORE_REASON: HistoryKind.RESTORE,
+        ARCHIVE_REASON: HistoryKind.ARCHIVE,
+        UNARCHIVE_REASON: HistoryKind.UNARCHIVE,
+    }
 
 
 def kind_of(history_type: str, reason: str | None) -> HistoryKind:
-    """A history row's kind: a trashing or restore is an update with koherent's reason."""
-    from koherent.trash import RESTORE_REASON, TRASH_REASON
-
-    if history_type == "~" and reason == TRASH_REASON:
-        return HistoryKind.TRASH
-    if history_type == "~" and reason == RESTORE_REASON:
-        return HistoryKind.RESTORE
+    """A history row's kind: a trashing, restore, archiving or unarchiving is an update with koherent's reason."""
+    if history_type == "~" and reason is not None:
+        marked = marked_kinds().get(reason)
+        if marked is not None:
+            return marked
     return HistoryKind(history_type)
 
 

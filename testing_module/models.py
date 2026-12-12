@@ -2,6 +2,7 @@ from typing import ClassVar
 
 from django.db import models
 
+from koherent.archive import Archivable
 from koherent.fields import ProvenanceField
 from koherent.trash import Trashable, UniqueLive
 
@@ -57,13 +58,13 @@ class PlainModel(models.Model):
     name = models.CharField(max_length=1000, default="", blank=True)
 
 
-class Box(Trashable):
-    """A trashable row with a live-only unique name."""
+class Box(Archivable, Trashable):
+    """A trashable, archivable row with a live-only unique name."""
 
     name = models.CharField(max_length=100)
     provenance = ProvenanceField()
 
-    class Meta(Trashable.Meta):
+    class Meta(Archivable.Meta, Trashable.Meta):
         """Names are unique among live boxes."""
 
         constraints = [UniqueLive("name", name="box_live_name")]  # noqa: RUF012 -- Django Meta, read not mutated

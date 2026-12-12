@@ -185,9 +185,95 @@ class Trash(models.Model):
         return f"Trash {self.pk}: {self.root_id}"
 
 
+class Archive(models.Model):
+    """One archiving: the row it was asked for, what went with it, who did it, and who ended it.
+
+    Its rows point at it (``Archivable.archive``) while archived. Unarchiving keeps it, stamped.
+    """
+
+    organization = models.ForeignKey(
+        "authentikate.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The organization it was archived in",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Who archived it",
+    )
+    client = models.ForeignKey(
+        Client,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The app it was archived with",
+    )
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The task it was archived under, if any",
+    )
+    root_type = models.ForeignKey(
+        ContentType,
+        on_delete=models.CASCADE,
+        related_name="+",
+        help_text="The model of the row that was archived",
+    )
+    root_id = models.CharField(
+        max_length=255, help_text="The id of the row that was archived"
+    )
+    reason = models.TextField(blank=True, default="", help_text="Why it was archived")
+    contents = models.JSONField(
+        default=dict,
+        help_text="How many rows of each model went with it: {'app.Model': 3}",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    unarchived_at = models.DateTimeField(
+        null=True, blank=True, help_text="When it was unarchived; null while it holds"
+    )
+    unarchived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Who unarchived it",
+    )
+    unarchived_client = models.ForeignKey(
+        Client,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The app it was unarchived with",
+    )
+
+    objects: ClassVar[models.Manager]
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-created_at"]  # noqa: RUF012 -- Django Meta, read not mutated
+
+    def __str__(self) -> str:
+        """``Archive 4: 12``."""
+        return f"Archive {self.pk}: {self.root_id}"
+
+
 from .signals import add_history_app
 
 __all__ = [
+    "Archive",
     "ProvenanceEntryModel",
     "Task",
     "Trash",

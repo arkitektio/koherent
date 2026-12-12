@@ -28,7 +28,7 @@ from kante.types import Info
 from strawberry_django.filters import filter_type, process_filters
 
 from ..models import ProvenanceEntryModel
-from .types import HistoryKind
+from .types import HistoryKind, marked_kinds
 
 
 @filter_type(ProvenanceEntryModel, description="Filter a model by its provenance.")
@@ -71,19 +71,17 @@ class ProvenanceFilter:
 
     @strawberry_django.filter_field(description="The kind of change.")
     def kind(self, value: HistoryKind, prefix: str) -> Q:
-        """Match the change kind: simple_history's code, a trashing or restore by its reason."""
-        from koherent.trash import RESTORE_REASON, TRASH_REASON
-
-        kind = Q((f"{prefix}history_type", value.value))
+        """Match the change kind: simple_history's code, koherent's own marks by their reason."""
+        marked = marked_kinds()
         reason = f"{prefix}history_change_reason"
-        if value is HistoryKind.TRASH:
-            return Q((f"{prefix}history_type", "~"), (reason, TRASH_REASON))
-        if value is HistoryKind.RESTORE:
-            return Q((f"{prefix}history_type", "~"), (reason, RESTORE_REASON))
+        for why, marked_kind in marked.items():
+            if value is marked_kind:
+                return Q((f"{prefix}history_type", "~"), (reason, why))
+        kind = Q((f"{prefix}history_type", value.value))
         if value is HistoryKind.UPDATE:
-            plain = Q(
-                (f"{reason}__in", [TRASH_REASON, RESTORE_REASON]), _negated=True
-            ) | Q((f"{reason}__isnull", True))
+            plain = Q((f"{reason}__in", list(marked)), _negated=True) | Q(
+                (f"{reason}__isnull", True)
+            )
             return Q(kind, plain)
         return kind
 

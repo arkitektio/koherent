@@ -1,4 +1,4 @@
-"""Trash, restore and purge over a box, its items and their notes."""
+"""Trash, restore and purge over a box, its items and their notes; archive over a box."""
 
 import datetime
 from collections.abc import Iterator
@@ -9,6 +9,7 @@ from authentikate.vars import client_var, organization_var, user_var
 from django.db.models import ProtectedError
 from django.utils import timezone
 
+from koherent.archive import ArchivedError, archive, unarchive
 from koherent.checks import trashable_models
 from koherent.models import Trash
 from koherent.strawberry.types import HistoryKind, kind_of
@@ -130,3 +131,35 @@ def test_expired_trash_is_purged(context: tuple[User, Client]) -> None:
 def test_the_test_models_pass_the_checks() -> None:
     """Box and Item are trashable as koherent requires."""
     assert trashable_models(None) == []
+
+
+def test_an_archived_box_is_read_only_until_unarchived(
+    context: tuple[User, Client],
+) -> None:
+    """Archiving keeps a box visible but refuses writes and trashing; unarchiving is stamped."""
+    user, _ = context
+    box = Box.objects.create(name="a")
+
+    made = archive(box, reason="project ended")
+
+    assert Box.objects.get().archive == made
+    with pytest.raises(ArchivedError):
+        box.save()
+    with pytest.raises(ArchivedError):
+        trash(box)
+    entry = box.provenance_entries.first()
+    assert (
+        kind_of(entry.history_type, entry.history_change_reason) is HistoryKind.ARCHIVE
+    )
+
+    unarchive(made)
+
+    box.refresh_from_db()
+    box.save()
+    made.refresh_from_db()
+    assert made.unarchived_by == user
+    entry = box.provenance_entries.order_by("-history_id")[1]
+    assert (
+        kind_of(entry.history_type, entry.history_change_reason)
+        is HistoryKind.UNARCHIVE
+    )

@@ -129,24 +129,28 @@ def _label(model: type[models.Model]) -> str:
 def _mark(
     model: type[models.Model],
     rows: list[models.Model],
-    trash: Trash | None,
+    trash: models.Model | None,
     reason: str,
+    field: str = "trash",
 ) -> None:
-    """Point ``rows`` at ``trash`` (None: live again), with a history row each."""
+    """Point ``rows``' ``field`` at ``trash`` (None: clear it), with a history row each.
+
+    A bulk update: no ``save()``, so an archived row's guard does not stand in the way.
+    """
     for row in rows:
-        row.trash = trash  # type: ignore[attr-defined]
+        setattr(row, field, trash)
     try:
         bulk_update_with_history(
             rows,
             model,
-            ["trash"],
+            [field],
             default_user=get_user(),
             default_change_reason=reason,
             manager=model._base_manager,
             custom_historical_attrs=history_attrs(),
         )
     except NotHistoricalModelError:
-        model._base_manager.bulk_update(rows, ["trash"])
+        model._base_manager.bulk_update(rows, [field])
 
 
 def _collect(root: models.Model) -> dict[type[models.Model], list[models.Model]]:
@@ -188,6 +192,9 @@ def _collect(root: models.Model) -> dict[type[models.Model], list[models.Model]]
             rows = list(model._base_manager.filter(pk__in=ids, trash__isnull=True))
             if rows:
                 found[model] = rows
+    from koherent.archive import refuse_archived
+
+    refuse_archived(found)
     return found
 
 
