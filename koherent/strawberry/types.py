@@ -24,6 +24,19 @@ class HistoryKind(str, Enum):
     CREATE = "+"
     UPDATE = "~"
     DELETE = "-"
+    TRASH = "trash"
+    RESTORE = "restore"
+
+
+def kind_of(history_type: str, reason: str | None) -> HistoryKind:
+    """A history row's kind: a trashing or restore is an update with koherent's reason."""
+    from koherent.trash import RESTORE_REASON, TRASH_REASON
+
+    if history_type == "~" and reason == TRASH_REASON:
+        return HistoryKind.TRASH
+    if history_type == "~" and reason == RESTORE_REASON:
+        return HistoryKind.RESTORE
+    return HistoryKind(history_type)
 
 
 @strawberry.type(description="A change made to a model.")
@@ -231,9 +244,15 @@ class ProvenanceEntry:
     user: User | None = strawberry_django.field(
         field_name="history_user", description="User who made the change."
     )
-    kind: HistoryKind = strawberry_django.field(
-        field_name="history_type", description="The type of change that was made."
+
+    @strawberry_django.field(
+        description="The type of change that was made.",
+        only=["history_type", "history_change_reason"],
     )
+    def kind(self) -> HistoryKind:
+        """Its ``history_type``, a trashing or restore told apart by its reason."""
+        return kind_of(self.history_type, self.history_change_reason)  # type: ignore[attr-defined]
+
     date: datetime.datetime = strawberry_django.field(
         field_name="history_date", description="The date of the change."
     )

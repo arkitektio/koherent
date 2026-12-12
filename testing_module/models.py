@@ -3,6 +3,7 @@ from typing import ClassVar
 from django.db import models
 
 from koherent.fields import ProvenanceField
+from koherent.trash import Trashable, UniqueLive
 
 # Create your models here.
 
@@ -54,3 +55,38 @@ class PlainModel(models.Model):
     """A model recording nothing about what created it."""
 
     name = models.CharField(max_length=1000, default="", blank=True)
+
+
+class Box(Trashable):
+    """A trashable row with a live-only unique name."""
+
+    name = models.CharField(max_length=100)
+    provenance = ProvenanceField()
+
+    class Meta(Trashable.Meta):
+        """Names are unique among live boxes."""
+
+        constraints = [UniqueLive("name", name="box_live_name")]  # noqa: RUF012 -- Django Meta, read not mutated
+
+
+class Item(Trashable):
+    """A trashable part of a box: trashed with it, listable on its own."""
+
+    box = models.ForeignKey(Box, on_delete=models.CASCADE, related_name="items")
+    name = models.CharField(max_length=100, default="", blank=True)
+    provenance = ProvenanceField()
+
+
+class Note(models.Model):
+    """A plain part of an item, only reached through it: purged with it, never marked."""
+
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="notes")
+
+    objects: ClassVar[models.Manager]
+
+
+class Label(Trashable):
+    """A trashable row protecting its box: the box is trashed only once its labels are."""
+
+    box = models.ForeignKey(Box, on_delete=models.PROTECT, related_name="labels")
+    provenance = ProvenanceField()

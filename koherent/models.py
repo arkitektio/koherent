@@ -1,5 +1,8 @@
+from typing import ClassVar
+
 from authentikate.models import Client
 from django.conf import settings
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 
 
@@ -117,10 +120,76 @@ class ProvenanceEntryModel(models.Model):
         ordering = ["-history_date"]  # noqa: RUF012 -- Django Meta, read not mutated
 
 
+class Trash(models.Model):
+    """One trashing: the row it was asked for, what went with it, and who did it.
+
+    Its rows point at it (``Trashable.trash``); restoring or purging it ends it.
+    """
+
+    organization = models.ForeignKey(
+        "authentikate.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The organization it was trashed in",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Who trashed it",
+    )
+    client = models.ForeignKey(
+        Client,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The app it was trashed with",
+    )
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The task it was trashed under, if any",
+    )
+    root_type = models.ForeignKey(
+        ContentType,
+        on_delete=models.CASCADE,
+        related_name="+",
+        help_text="The model of the row that was trashed",
+    )
+    root_id = models.CharField(
+        max_length=255, help_text="The id of the row that was trashed"
+    )
+    contents = models.JSONField(
+        default=dict,
+        help_text="How many rows of each model went with it: {'app.Model': 3}",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    objects: ClassVar[models.Manager]
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-created_at"]  # noqa: RUF012 -- Django Meta, read not mutated
+
+    def __str__(self) -> str:
+        """``Trash 4: testing_module.Box 12``."""
+        return f"Trash {self.pk}: {self.root_id}"
+
+
 from .signals import add_history_app
 
 __all__ = [
     "ProvenanceEntryModel",
     "Task",
+    "Trash",
     "add_history_app",
 ]

@@ -71,8 +71,21 @@ class ProvenanceFilter:
 
     @strawberry_django.filter_field(description="The kind of change.")
     def kind(self, value: HistoryKind, prefix: str) -> Q:
-        """Match the change kind, mapping the enum to simple_history's code."""
-        return Q(**{f"{prefix}history_type": value.value})
+        """Match the change kind: simple_history's code, a trashing or restore by its reason."""
+        from koherent.trash import RESTORE_REASON, TRASH_REASON
+
+        kind = Q((f"{prefix}history_type", value.value))
+        reason = f"{prefix}history_change_reason"
+        if value is HistoryKind.TRASH:
+            return Q((f"{prefix}history_type", "~"), (reason, TRASH_REASON))
+        if value is HistoryKind.RESTORE:
+            return Q((f"{prefix}history_type", "~"), (reason, RESTORE_REASON))
+        if value is HistoryKind.UPDATE:
+            plain = Q(
+                (f"{reason}__in", [TRASH_REASON, RESTORE_REASON]), _negated=True
+            ) | Q((f"{reason}__isnull", True))
+            return Q(kind, plain)
+        return kind
 
     @strawberry_django.filter_field(description="Only changes at or after this date.")
     def changed_since(self, value: datetime.datetime, prefix: str) -> Q:

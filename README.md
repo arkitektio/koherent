@@ -255,6 +255,44 @@ query {
 Available predicates: `taskId`, `agentClientId`, `issuer`, `changedBy` (user sub),
 `kind`, `changedSince`, and `changedBefore`.
 
+## Soft delete: the trash
+
+A model whose rows should be restorable inherits `Trashable` (and keeps its `ProvenanceField`):
+
+```python
+from koherent.trash import Trashable, UniqueLive
+
+class Dataset(Trashable):
+    name = models.CharField(max_length=100)
+    provenance = ProvenanceField()
+
+    class Meta(Trashable.Meta):
+        constraints = [UniqueLive("name", name="dataset_live_name")]
+```
+
+- `trash(row)` marks the row and every live row a delete of it would cascade to with one
+  `Trash` (who, which client and task, what went with it). It is refused wherever that delete
+  would be (`PROTECT`, `RESTRICT`). `SET_NULL` links are left alone, so a restore is complete.
+- `restore(trash)` brings them back; it refuses while a row they point at is in another trash
+  (`TrashOrphan`) or a live row took a unique key meanwhile (`TrashConflict`).
+- `purge(trash)` deletes for good, through `register_purger(Model, fn)` where the service's own
+  delete does more than `row.delete()`. `manage.py purge_trash [--days N]` purges what is older
+  than `KOHERENT_TRASH_DAYS` (30).
+- `objects` (and every reverse relation) hides trashed rows; `all_objects` sees them. A model's
+  own manager mixes in `HidesTrash`. Raw SQL must say `trash_id IS NULL` itself.
+- Every mark is a history row with the usual client, task and user; `ProvenanceEntry.kind` reads
+  it as `TRASH` or `RESTORE`, and the provenance `kind` filter matches them.
+- Signals `post_trash`, `post_restore` and `pre_purge` are sent per model (`sender=Model`, with
+  `trash` and `rows`), like Django's delete signals, so a service keeps its caches right.
+- A link from a row already in the trash does not block trashing (its `PROTECT` holds again on
+  purge); `koherent.W001` warns about a unique field or constraint that counts trashed rows.
+- System checks refuse a `Trashable` without history (`koherent.E001`), with `trash` excluded
+  from it (`E002`), with a default manager that shows trash (`E003`) or a base manager that
+  hides it (`E004`).
+
+In the schema, `koherent.strawberry.Trash` is the type, and `make_restore(rule)` /
+`make_purge(rule)` build resolvers that call `rule(info, trash)` (raise to refuse) first.
+
 ## Interaction with `authentikate`
 
 [`authentikate`](https://github.com/jhnnsrs/authentikate) owns identity; Koherent consumes it.
@@ -293,7 +331,8 @@ request context that both extensions build on.
 
 ```python
 from koherent.fields import ProvenanceField, HistoricForeignKey, GenericRelation
-from koherent.models import Task, ProvenanceEntryModel
+from koherent.models import Task, ProvenanceEntryModel, Trash
+from koherent.trash import Trashable, HidesTrash, UniqueLive, trash, restore, purge
 from koherent import get_current_provenance, get_current_task
 from koherent.strawberry import (
     KoherentExtension,
@@ -301,6 +340,9 @@ from koherent.strawberry import (
     Task,  # the task GraphQL type
     ProvenanceFilter,  # the flat provenance filter
     ProvenanceFilterMixin,  # drop-in mixin adding a `provenance` filter
+    Trash,  # the trashing GraphQL type
+    make_restore,
+    make_purge,
 )
 ```
 
