@@ -1,6 +1,6 @@
 import datetime
 import uuid
-from typing import TYPE_CHECKING
+from typing import Any
 
 import pytest
 from authentikate.provenance import (
@@ -10,9 +10,6 @@ from authentikate.provenance import (
 from authentikate.provenance import args_hash as hash_of
 from joserfc import jwt
 from joserfc.jwk import OKPKey
-
-if TYPE_CHECKING:
-    from authentikate.models import Organization
 
 # The Ed25519 private key whose public half is published in test_project.settings
 # (PROVENANCE_TEST_PUBLIC_JWK). Provenance tokens carry no static-token bypass, so
@@ -27,14 +24,15 @@ _PROVENANCE_TEST_PRIVATE_JWK = {
 _PROVENANCE_TEST_KEY = OKPKey.import_key(_PROVENANCE_TEST_PRIVATE_JWK)
 
 
-def make_organization(org: str) -> "Organization":
+def make_organization(org: str) -> Any:  # noqa: ANN401 -- its fields differ by authentikate version
     """The static issuer's organization, as the installed authentikate names one."""
-    from authentikate.models import Organization
+    from authentikate import models
 
+    organization: Any = models.Organization
     # A slug up to authentikate 6, "<iss>#<org>" since.
-    if any(field.name == "slug" for field in Organization._meta.fields):
-        return Organization.objects.create(slug=org)
-    return Organization.objects.create(identifier=f"static_issuer#{org}")
+    if any(field.name == "slug" for field in organization._meta.fields):
+        return organization.objects.create(slug=org)
+    return organization.objects.create(identifier=f"static_issuer#{org}")
 
 
 def provenance_token(

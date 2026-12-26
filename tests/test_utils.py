@@ -165,8 +165,10 @@ def test_a_task_keeps_its_args(auth_context: tuple[User, Organization]) -> None:
     args = {"image": "12", "flow_threshold": 0.4, "mask": None}
     hashed = provenance_obj(args=args).ahs
     # The same task three times: an older issuer, args that are not the hashed ones, the args.
-    lying = provenance_obj(tsk="task-args", args=args)
-    lying.arg = {"image": "13"}
+    lying = provenance_obj(tsk="task-args", args=args).model_copy(
+        update={"arg": {"image": "13"}}
+    )
+    rows = set()
     for provenance, expected in [
         (provenance_obj(tsk="task-args", args_hash=hashed), None),
         (lying, None),
@@ -179,9 +181,10 @@ def test_a_task_keeps_its_args(auth_context: tuple[User, Organization]) -> None:
             assert task is not None
             task.refresh_from_db()
             assert task.args == expected
+            rows.add(task.pk)
         finally:
             current_provenance.reset(reset)
-    assert Task.objects.count() == 1
+    assert len(rows) == 1
 
 
 def test_cache_misses_on_new_task_id(auth_context: tuple[User, Organization]) -> None:

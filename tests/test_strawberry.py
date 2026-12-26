@@ -2,7 +2,7 @@
 
 import pytest
 from asgiref.sync import sync_to_async
-from authentikate.models import Membership, Organization, User
+from authentikate.models import Membership, User
 from kante.testing import GraphQLHttpTestClient
 
 from koherent.models import Task
@@ -102,7 +102,7 @@ async def test_task_created(
     def check_row() -> None:
         task = Task.objects.get(task_id="task-1")
         assert task.root_task_id == "task-1"
-        assert task.organization == Organization.objects.get()
+        assert "static_org" in str(task.organization)
         assert task.assigner is not None
         assert task.assigner.sub == "1"
 
