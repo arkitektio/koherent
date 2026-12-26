@@ -7,7 +7,7 @@ from kante.testing import GraphQLHttpTestClient
 
 from koherent.models import Task
 from test_project.asgi import application
-from tests.conftest import provenance_token
+from tests.conftest import make_organization, provenance_token
 
 CREATE_MODEL = """
 mutation($yourField: String!) {
@@ -102,7 +102,7 @@ async def test_task_created(
     def check_row() -> None:
         task = Task.objects.get(task_id="task-1")
         assert task.root_task_id == "task-1"
-        assert task.organization.slug == "static_org"
+        assert task.organization == Organization.objects.get()
         assert task.assigner is not None
         assert task.assigner.sub == "1"
 
@@ -127,7 +127,7 @@ async def test_cross_user_assigner(
     """A root human causer (rcb) other than the agent resolves to that user's row."""
 
     def seed() -> None:
-        org, _ = Organization.objects.get_or_create(slug="static_org")
+        org = make_organization("static_org")
         assigner, _ = User.objects.get_or_create(
             sub="2", iss="static_issuer", defaults={"username": "static_issuer_2"}
         )
@@ -194,21 +194,21 @@ async def test_agent_client_id_is_carried_through(
     the field is genuinely wired through create -> query rather than defaulted.
     """
     headers = {
-        **auth_headers,
-        "Rekuest-Task": provenance_token(tsk="task-cid", agent_cid="my-agent-client-7"),
+        "Authorization": "Bearer agent7",
+        "Rekuest-Task": provenance_token(tsk="task-cid", agent_cid="agent-7"),
     }
 
     created = await create_model(headers)
     created_task = created["provenance"][0]["task"]
-    assert created_task["agentClientId"] == "my-agent-client-7"
+    assert created_task["agentClientId"] == "agent-7"
 
     fetched = await get_model(headers, created["id"])
     fetched_task = fetched["provenance"][0]["task"]
-    assert fetched_task["agentClientId"] == "my-agent-client-7"
+    assert fetched_task["agentClientId"] == "agent-7"
 
     def check_row() -> None:
         task = Task.objects.get(task_id="task-cid")
-        assert task.agent_client_id == "my-agent-client-7"
+        assert task.agent_client_id == "agent-7"
 
     await sync_to_async(check_row)()
 

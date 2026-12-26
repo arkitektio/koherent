@@ -4,7 +4,7 @@ import datetime
 from collections.abc import Iterator
 
 import pytest
-from authentikate.models import Client, Organization, User
+from authentikate.models import Client, User
 from authentikate.vars import client_var, organization_var, user_var
 from django.db.models import ProtectedError
 from django.utils import timezone
@@ -22,6 +22,7 @@ from koherent.trash import (
     trash,
 )
 from testing_module.models import Box, Item, Label, Note
+from tests.conftest import make_organization
 
 
 @pytest.fixture
@@ -29,7 +30,7 @@ def context(db: None) -> Iterator[tuple[User, Client]]:
     """A user, client and organization in the auth context."""
     user = User.objects.create(sub="1", iss="static_issuer", username="static_issuer_1")
     client = Client.objects.create(client_id="client-1", iss="static_issuer")
-    org = Organization.objects.create(slug="static_org")
+    org = make_organization("static_org")
     resets = [
         (user_var, user_var.set(user)),
         (client_var, client_var.set(client)),

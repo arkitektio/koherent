@@ -4,19 +4,19 @@ from collections.abc import Iterator
 
 import pytest
 from authentikate.base_models import StaticToken
-from authentikate.models import Client, Organization, User
+from authentikate.models import Client, User
 from authentikate.vars import client_var, organization_var, token_var, user_var
 
 from koherent.vars import current_provenance, current_task
 from testing_module.models import MyModel
-from tests.conftest import provenance_obj
+from tests.conftest import make_organization, provenance_obj
 
 
 @pytest.fixture
 def request_context(db: None) -> Iterator[tuple[User, Client]]:
     """A full request-like auth context: user, client, org, token and provenance."""
     user = User.objects.create(sub="1", iss="static_issuer", username="static_issuer_1")
-    org = Organization.objects.create(slug="static_org")
+    org = make_organization("static_org")
     client = Client.objects.create(client_id="client-1", iss="static_issuer")
     provenance = provenance_obj(tsk="task-s", rcb="1")
 

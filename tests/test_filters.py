@@ -6,6 +6,7 @@ filter a model by the provenance of its history, matching exactly.
 """
 
 import pytest
+from authentikate.provenance import ProvenanceToken
 from kante.testing import GraphQLHttpTestClient
 
 from test_project.asgi import application
@@ -116,8 +117,9 @@ async def test_filter_by_agent_client_id(
     transactional_db: None, auth_headers: dict[str, str]
 ) -> None:
     """The task's agent client id is filterable through the drop-in path."""
+    # The token names the agent that presents it.
     headers = {
-        **auth_headers,
+        "Authorization": "Bearer agent7",
         "Rekuest-Task": provenance_token(tsk="task-cid", agent_cid="agent-7"),
     }
     target_id = await create_model(headers, "target")
@@ -242,3 +244,49 @@ async def test_filter_with_null_task_entries(
     # Traversing into the (null) task excludes the untokened model, doesn't crash.
     by_task = await filter_models(auth_headers, {"provenance": {"taskId": "task-a"}})
     assert [m["id"] for m in by_task] == [tokened_id]
+
+
+@pytest.mark.skipif(
+    "arg" not in ProvenanceToken.model_fields,
+    reason="authentikate before 7.2 does not read the args",
+)
+@pytest.mark.asyncio
+async def test_filter_by_what_was_called(
+    transactional_db: None, auth_headers: dict[str, str]
+) -> None:
+    """A model is found by the action that made it and the args it ran with."""
+    segment = ("1", "sha-segment", "Segment Cells")
+    calls = {
+        "low": (segment, {"flow": 0.2, "a__b": "x"}),
+        "high": (segment, {"flow": 0.8, "contains": [1, 2]}),
+        "empty": (segment, {"flow": None}),
+        "missing": (segment, {}),
+        "switch": (segment, {"flow": True}),
+        "text": (segment, {"flow": "0.2"}),
+        "unknown": (segment, None),
+        "other": (("2", "sha-blur", "Blur"), {"flow": 0.2}),
+    }
+    for name, (action, args) in calls.items():
+        token = provenance_token(tsk=f"task-{name}", action=action, args=args)
+        await create_model({**auth_headers, "Rekuest-Task": token}, name)
+
+    async def found(**call: object) -> set[str]:
+        matched = await filter_models(auth_headers, {"provenance": {"taskCall": call}})
+        return {m["yourField"] for m in matched}
+
+    assert await found(action="Blur") == {"other"}
+    assert await found(actionHash="sha-segment") == set(calls) - {"other"}
+
+    async def with_arg(key: str, **condition: object) -> set[str]:
+        return await found(action="Segment Cells", args=[{"key": key, **condition}])
+
+    assert await with_arg("flow", equals=0.2) == {"low"}
+    assert await with_arg("flow", equals="0.2") == {"text"}
+    assert await with_arg("flow", equals=True) == {"switch"}
+    assert await with_arg("flow", equals=None) == {"empty", "missing"}
+    assert await with_arg("flow", max=0.4) == {"low"}
+    assert await with_arg("flow", min=0.4) == {"high"}
+    assert await with_arg("flow", min=0.1, max=0.9) == {"low", "high"}
+    # Keys that would mean something else in a Django path.
+    assert await with_arg("a__b", equals="x") == {"low"}
+    assert await with_arg("contains", equals=[1, 2]) == {"high"}

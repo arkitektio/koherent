@@ -13,7 +13,7 @@ from pytest_django import DjangoAssertNumQueries
 from koherent.models import Task
 from koherent.utils import get_or_create_task
 from koherent.vars import current_provenance, current_task
-from tests.conftest import provenance_obj
+from tests.conftest import make_organization, provenance_obj
 
 #: Whether the installed authentikate reads the action claims (7.1 and later).
 reads_action_claims = "ach" in ProvenanceToken.model_fields
@@ -22,12 +22,17 @@ needs_action_claims = pytest.mark.skipif(
     reason="authentikate before 7.1 does not read the action claims",
 )
 
+needs_args_claim = pytest.mark.skipif(
+    "arg" not in ProvenanceToken.model_fields,
+    reason="authentikate before 7.2 does not read the args",
+)
+
 
 @pytest.fixture
 def auth_context(db: None) -> Iterator[tuple[User, Organization]]:
     """A request-like auth context for the static "test" identity."""
     user = User.objects.create(sub="1", iss="static_issuer", username="static_issuer_1")
-    org = Organization.objects.create(slug="static_org")
+    org = make_organization("static_org")
     token = StaticToken(sub="1")
 
     resets = [
@@ -154,6 +159,31 @@ def test_an_older_row_learns_its_action_from_a_newer_token(
         current_provenance.reset(reset)
 
 
+@needs_args_claim
+def test_a_task_keeps_its_args(auth_context: tuple[User, Organization]) -> None:
+    """The signed args land on the row, on the first token that carries them."""
+    args = {"image": "12", "flow_threshold": 0.4, "mask": None}
+    hashed = provenance_obj(args=args).ahs
+    # The same task three times: an older issuer, args that are not the hashed ones, the args.
+    lying = provenance_obj(tsk="task-args", args=args)
+    lying.arg = {"image": "13"}
+    for provenance, expected in [
+        (provenance_obj(tsk="task-args", args_hash=hashed), None),
+        (lying, None),
+        (provenance_obj(tsk="task-args", args=args), args),
+    ]:
+        current_task.set(None)
+        reset = current_provenance.set(provenance)
+        try:
+            task = get_or_create_task()
+            assert task is not None
+            task.refresh_from_db()
+            assert task.args == expected
+        finally:
+            current_provenance.reset(reset)
+    assert Task.objects.count() == 1
+
+
 def test_cache_misses_on_new_task_id(auth_context: tuple[User, Organization]) -> None:
     """A token with a different task id bypasses the cached row."""
     reset = current_provenance.set(provenance_obj(tsk="task-a", rcb="1"))
@@ -269,7 +299,7 @@ def test_task_of_another_organization_is_refused(
 ) -> None:
     """A task that ran in another org is never attached to this org's rows."""
     user, _ = auth_context
-    elsewhere = Organization.objects.create(slug="other_org")
+    elsewhere = make_organization("other_org")
     Task.objects.create(
         task_id="task-foreign",
         root_task_id="task-foreign",
@@ -298,7 +328,7 @@ def test_lost_race_to_another_organization_is_refused(
     from django.db import IntegrityError
 
     user, _ = auth_context
-    elsewhere = Organization.objects.create(slug="other_org")
+    elsewhere = make_organization("other_org")
     real_create = Task.objects.create
 
     def lost_race(**kwargs: Any) -> NoReturn:

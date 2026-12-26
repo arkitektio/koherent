@@ -83,6 +83,8 @@ def get_or_create_task() -> "Task | None":
                 action_id=getattr(provenance, "aid", None),
                 action_hash=getattr(provenance, "ach", None),
                 action_name=getattr(provenance, "anm", None),
+                # authentikate>=7.2 gives them out, once they match the args hash.
+                args=getattr(provenance, "args", None),
                 organization=organization,
             )
         except IntegrityError:
@@ -107,6 +109,13 @@ def get_or_create_task() -> "Task | None":
         task.action_hash = action_hash
         task.action_name = getattr(provenance, "anm", None)
         task.save(update_fields=["action_id", "action_hash", "action_name"])
+
+    # The same for the args; the hash says they are the ones this row was made for.
+    if task.args is None and task.args_hash == provenance.ahs:
+        args = getattr(provenance, "args", None)
+        if args is not None:
+            task.args = args
+            task.save(update_fields=["args"])
 
     current_task.set(task)
     return task

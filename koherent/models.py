@@ -65,6 +65,11 @@ class Task(models.Model):
         max_length=200,
         help_text="The args canonicalization algorithm/version (aha claim).",
     )
+    args = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="The args the task ran with, as signed (arg claim, checked against ahs). Null when the token did not carry them: an older issuer, or args too large.",
+    )
     action_id = models.CharField(
         max_length=1000,
         null=True,

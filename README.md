@@ -80,7 +80,18 @@ Every history row (a `ProvenanceEntry`) carries:
 
 The `task` is a `Task` row built once per task from the provenance token's claims
 (task id and its parent/root, the root human causer, the executing agent, the issuer,
-the single-use token id, and an args hash).
+the single-use token id, the action that ran, and its args with their hash). The args are null
+when the token did not carry them: an older Rekuest, or args over 4 KB.
+
+Every model with the `provenance` filter can be asked for what a call made:
+
+```graphql
+myModels(filters: { provenance: { kind: CREATE, taskCall: {
+  action: "Segment Cells", args: [{ key: "flow_threshold", max: 0.4 }]
+} } }) { id }
+```
+
+A model with its own foreign key to the task uses `TaskCallFilter` and `task_call_q` in its filter.
 
 #### What is a task?
 

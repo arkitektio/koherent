@@ -6,7 +6,7 @@ from authentikate.models import Organization
 from koherent.lookups import created_under
 from koherent.models import Task
 from testing_module.models import MyModel, PlainModel, StampedModel
-from tests.conftest import provenance_token
+from tests.conftest import make_organization, provenance_token
 from tests.test_filters import create_model, filter_models, update_model
 
 
@@ -29,7 +29,7 @@ def _task(organization: Organization, task_id: str, root: str) -> Task:
 @pytest.mark.django_db
 def test_stamped_model_matches_through_created_through() -> None:
     """A model with ``created_through`` matches every task of the workflow, root or child."""
-    organization = Organization.objects.create(slug="org-lookups")
+    organization = make_organization("org-lookups")
     root = _task(organization, "root-1", "root-1")
     child = _task(organization, "child-1", "root-1")
     other = _task(organization, "root-2", "root-2")
@@ -42,7 +42,7 @@ def test_stamped_model_matches_through_created_through() -> None:
     assert q is not None
     assert set(StampedModel.objects.filter(q)) == {by_root, by_child}
 
-    elsewhere = Organization.objects.create(slug="org-elsewhere")
+    elsewhere = make_organization("org-elsewhere")
     q = created_under(StampedModel, "root-1", organization=elsewhere)
     assert q is not None
     assert not StampedModel.objects.filter(q).exists()

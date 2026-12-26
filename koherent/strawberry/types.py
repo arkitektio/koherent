@@ -108,6 +108,18 @@ class Task:
     args_hash_algorithm: str = strawberry_django.field(
         description="The args canonicalization algorithm/version."
     )
+    args: JSON | None = strawberry_django.field(
+        description="The args the task ran with, as Rekuest signed them, by port key. Null when they are not known: the task ran before Rekuest sent them, or they were too large to send."
+    )
+    action_id: str | None = strawberry_django.field(
+        description="The id of the action that ran, on the issuing rekuest, if known."
+    )
+    action_hash: str | None = strawberry_django.field(
+        description="The hash of the action that ran: the same function on any rekuest, if known."
+    )
+    action_name: str | None = strawberry_django.field(
+        description="The name of the action that ran, when the task was assigned, if known."
+    )
     organization: Organization = strawberry_django.field(
         description="The organization the task ran in."
     )

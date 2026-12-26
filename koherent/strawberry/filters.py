@@ -20,15 +20,99 @@ The reverse relation traversed is ``provenance_entries`` (the default
 """
 
 import datetime
+import sys
 
 import strawberry
 import strawberry_django
-from django.db.models import Q, QuerySet
+from django.db.models import ExpressionWrapper, F, JSONField, Q, QuerySet
+from django.db.models.fields.json import (
+    KeyTransform,
+    KeyTransformExact,
+    KeyTransformGte,
+    KeyTransformLte,
+)
 from kante.types import Info
+from strawberry.scalars import JSON
 from strawberry_django.filters import filter_type, process_filters
 
 from ..models import ProvenanceEntryModel
 from .types import HistoryKind, marked_kinds
+
+
+@strawberry.input(
+    description="A condition on one arg of a task. Give a value, a range, or both ends of one; everything given must hold."
+)
+class TaskArgFilter:
+    """One arg of a task, by its port key, compared to a value or a range."""
+
+    key: str = strawberry.field(description="The key of the arg's port.")
+    equals: JSON | None = strawberry.field(
+        default=strawberry.UNSET,
+        description="The arg is exactly this value. Null asks for tasks that ran with the arg left empty.",
+    )
+    min: float | None = strawberry.field(
+        default=None, description="The arg is a number and at least this."
+    )
+    max: float | None = strawberry.field(
+        default=None, description="The arg is a number and at most this."
+    )
+
+
+@strawberry.input(
+    description="Which task it was: the action that ran and the args it ran with. Args are only known for tasks whose token carried them, so a condition on an arg never matches the others."
+)
+class TaskCallFilter:
+    """A task by what was called: the action and its args."""
+
+    action: str | None = strawberry.field(
+        default=None, description="The name of the action that ran."
+    )
+    action_hash: str | None = strawberry.field(
+        default=None,
+        description="The hash of the action that ran: the same function on any rekuest, whatever it was called.",
+    )
+    args: list[TaskArgFilter] | None = strawberry.field(
+        default=None, description="Conditions on its args; all must hold."
+    )
+
+
+def _arg_conditions(value: TaskArgFilter, args_path: str) -> list[Q]:
+    """The conditions on one arg of the args column at ``args_path``."""
+    # A transform and not an ``args__<key>`` path: a port may be called `contains` or `a__b`.
+    # Its type is said here, or the lookups would take a text for JSON that is already written.
+    column = ExpressionWrapper(F(args_path), output_field=JSONField())
+    arg = KeyTransform(value.key, column)
+    conditions = []
+    if value.equals is None:
+        missing = Q((f"{args_path}__has_key", value.key), _negated=True)
+        conditions.append(Q((f"{args_path}__isnull", False)))
+        conditions.append(missing | Q(KeyTransformExact(arg, None)))
+    elif value.equals is not strawberry.UNSET:
+        conditions.append(Q(KeyTransformExact(arg, value.equals)))
+    if value.min is not None or value.max is not None:
+        # Always both ends: databases order JSON across types (on Postgres `true` is above
+        # every number), and only a number lies between two numbers.
+        most = sys.float_info.max
+        low = -most if value.min is None else value.min
+        high = most if value.max is None else value.max
+        conditions.append(Q(KeyTransformGte(arg, low)))
+        conditions.append(Q(KeyTransformLte(arg, high)))
+    return conditions
+
+
+def task_call_q(value: TaskCallFilter, prefix: str) -> Q:
+    """What ``value`` asks of the task at ``prefix`` (``"created_through__"``; ``""`` for tasks themselves).
+
+    For any filter that reaches a koherent ``Task`` over a foreign key.
+    """
+    conditions = []
+    if value.action is not None:
+        conditions.append(Q((f"{prefix}action_name", value.action)))
+    if value.action_hash is not None:
+        conditions.append(Q((f"{prefix}action_hash", value.action_hash)))
+    for arg in value.args or []:
+        conditions.extend(_arg_conditions(arg, f"{prefix}args"))
+    return Q(*conditions)
 
 
 @filter_type(ProvenanceEntryModel, description="Filter a model by its provenance.")
@@ -51,6 +135,13 @@ class ProvenanceFilter:
     def root_task_id(self, value: str, prefix: str) -> Q:
         """Exact match against the root task id of the task's causal tree."""
         return Q(**{f"{prefix}task__root_task_id": value})
+
+    @strawberry_django.filter_field(
+        description="What the task was that the change ran under: its action and args."
+    )
+    def task_call(self, value: TaskCallFilter, prefix: str) -> Q:
+        """Match the action and args of the task."""
+        return task_call_q(value, f"{prefix}task__")
 
     @strawberry_django.filter_field(description="The executing agent client id.")
     def agent_client_id(self, value: str, prefix: str) -> Q:
@@ -130,4 +221,7 @@ class ProvenanceFilterMixin:
 __all__ = [
     "ProvenanceFilter",
     "ProvenanceFilterMixin",
+    "TaskArgFilter",
+    "TaskCallFilter",
+    "task_call_q",
 ]

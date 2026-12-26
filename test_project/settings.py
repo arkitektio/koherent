@@ -12,6 +12,8 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 
 from pathlib import Path
 
+from authentikate.base_models import AuthentikateSettings
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -65,6 +67,7 @@ AUTHENTIKATE = {
         # sub "1", iss "static_issuer", active_org "static_org" (StaticToken defaults)
         "test": {"sub": "1"},
         "othertest": {"sub": "9", "active_org": "other_org"},
+        "agent7": {"sub": "1", "client_id": "agent-7"},
     },
     # Provenance tokens are a separate trust domain (Rekuest issuer, EdDSA).
     "provenance": {
@@ -79,6 +82,12 @@ AUTHENTIKATE = {
         "algorithms": ["EdDSA"],
     },
 }
+
+# Required since authentikate 7, refused by older ones.
+if "audience" in AuthentikateSettings.model_fields:
+    AUTHENTIKATE["audience"] = "koherent"
+    # The tests sign in with static tokens, and run with DEBUG off.
+    AUTHENTIKATE["allow_static_tokens_in_production"] = True
 
 AUTH_USER_MODEL = "authentikate.User"
 

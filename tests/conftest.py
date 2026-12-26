@@ -1,10 +1,18 @@
 import datetime
 import uuid
+from typing import TYPE_CHECKING
 
 import pytest
-from authentikate.provenance import CANONICALIZATION_VERSION, ProvenanceToken
+from authentikate.provenance import (
+    CANONICALIZATION_VERSION,
+    ProvenanceToken,
+)
+from authentikate.provenance import args_hash as hash_of
 from joserfc import jwt
 from joserfc.jwk import OKPKey
+
+if TYPE_CHECKING:
+    from authentikate.models import Organization
 
 # The Ed25519 private key whose public half is published in test_project.settings
 # (PROVENANCE_TEST_PUBLIC_JWK). Provenance tokens carry no static-token bypass, so
@@ -19,6 +27,16 @@ _PROVENANCE_TEST_PRIVATE_JWK = {
 _PROVENANCE_TEST_KEY = OKPKey.import_key(_PROVENANCE_TEST_PRIVATE_JWK)
 
 
+def make_organization(org: str) -> "Organization":
+    """The static issuer's organization, as the installed authentikate names one."""
+    from authentikate.models import Organization
+
+    # A slug up to authentikate 6, "<iss>#<org>" since.
+    if any(field.name == "slug" for field in Organization._meta.fields):
+        return Organization.objects.create(slug=org)
+    return Organization.objects.create(identifier=f"static_issuer#{org}")
+
+
 def provenance_token(
     tsk: str = "task-1",
     rcb: str = "1",
@@ -29,6 +47,8 @@ def provenance_token(
     agent_cid: str = "static",
     audience: str = "koherent",
     args_hash: str = "deadbeef",
+    action: tuple[str, str, str] | None = None,
+    args: dict[str, object] | None = None,
 ) -> str:
     """Mint a signed EdDSA provenance token for the Rekuest-Task header.
 
@@ -48,8 +68,10 @@ def provenance_token(
         "ptk": parent,
         "rtk": root if root is not None else tsk,
         "rcb": rcb,
-        "ahs": args_hash,
+        "ahs": args_hash if args is None else hash_of(args),
         "aha": CANONICALIZATION_VERSION,
+        **({"aid": action[0], "ach": action[1], "anm": action[2]} if action else {}),
+        **({"arg": args} if args is not None else {}),
     }
     return jwt.encode(
         {"alg": "EdDSA", "kid": "koherent-test-key"},
@@ -69,6 +91,7 @@ def provenance_obj(
     agent_cid: str = "static",
     args_hash: str = "deadbeef",
     action: tuple[str, str, str] | None = None,
+    args: dict[str, object] | None = None,
 ) -> ProvenanceToken:
     """Build a decoded ProvenanceToken for unit tests that set the context var."""
     now = int(datetime.datetime.now(datetime.UTC).timestamp())
@@ -84,11 +107,12 @@ def provenance_obj(
         ptk=parent,
         rtk=root if root is not None else tsk,
         rcb=rcb,
-        ahs=args_hash,
+        ahs=args_hash if args is None else hash_of(args),
         aha=CANONICALIZATION_VERSION,
         raw="",
-        # Claims an authentikate before 7.1 does not read (it ignores extras).
+        # Claims an older authentikate does not read (it ignores extras).
         **({"aid": action[0], "ach": action[1], "anm": action[2]} if action else {}),
+        **({"arg": args} if args is not None else {}),
     )
 
 
